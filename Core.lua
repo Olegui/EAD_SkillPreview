@@ -1158,6 +1158,34 @@ local function announce(level)
 end
 
 local trainerPending = false
+local ownFilterUntil = 0 -- TRAINER_UPDATE disparado pelas nossas trocas de filtro não é compra: ignora
+
+local FILTERS = { "available", "unavailable", "used" }
+local function setFilter(t, on)
+  -- o Forever pede verdadeiro/falso; versões antigas aceitavam 1/0
+  if not pcall(SetTrainerServiceTypeFilter, t, on) then pcall(SetTrainerServiceTypeFilter, t, on and 1 or 0) end
+end
+-- Liga os três filtros (senão o treinador esconde parte da lista) e devolve os do jogador para restaurar depois.
+local function showAllFilters()
+  if not SetTrainerServiceTypeFilter then return end
+  local saved
+  if GetTrainerServiceTypeFilter then
+    saved = {}
+    for _, t in ipairs(FILTERS) do
+      local v = GetTrainerServiceTypeFilter(t)
+      saved[t] = v == true or (tonumber(v) or 0) > 0
+    end
+  end
+  ownFilterUntil = GetTime() + 0.2
+  for _, t in ipairs(FILTERS) do setFilter(t, true) end
+  return saved
+end
+local function restoreFilters(saved)
+  if not saved then return end
+  ownFilterUntil = GetTime() + 0.2
+  for _, t in ipairs(FILTERS) do setFilter(t, saved[t]) end
+end
+
 local f = CreateFrame("Frame")
 f:RegisterEvent("ADDON_LOADED")
 f:RegisterEvent("PLAYER_LOGIN")
@@ -1206,18 +1234,15 @@ f:SetScript("OnEvent", function(_, event, arg1)
     EAD_SkillPreviewDB.fixVersion = 7
     placeButton()
   elseif event == "TRAINER_SHOW" then
-    -- mostra também indisponíveis e já aprendidas, senão o treinador esconde parte da lista
+    -- lê a lista inteira e depois devolve os filtros que o jogador deixou
+    local saved
     safe(function()
-      if SetTrainerServiceTypeFilter then
-        -- o Forever pede verdadeiro/falso; versões antigas aceitavam 1
-        for _, t in ipairs({ "available", "unavailable", "used" }) do
-          if not pcall(SetTrainerServiceTypeFilter, t, true) then pcall(SetTrainerServiceTypeFilter, t, 1) end
-        end
-      end
+      saved = showAllFilters()
       if ExpandTrainerSkillLine then ExpandTrainerSkillLine(0) end
     end)
     C_Timer.After(0.5, function()
       safe(checkTrainer)
+      safe(restoreFilters, saved)
       if panel:IsShown() then safe(panel.Refresh) end
     end)
   elseif event == "PLAYER_LEVEL_UP" then
@@ -1225,13 +1250,16 @@ f:SetScript("OnEvent", function(_, event, arg1)
   elseif event == "PLAYER_LOGIN" then
     safe(useLibDBIcon) -- aqui todos os addons já carregaram, inclusive o que traz a biblioteca
     C_Timer.After(3, function() safe(announce, UnitLevel("player")) end) -- espera o grimório carregar
-  elseif event == "TRAINER_UPDATE" and not trainerPending then
+  elseif event == "TRAINER_UPDATE" and not trainerPending and GetTime() >= ownFilterUntil then
     -- comprou no treinador ou ensinou o pet no Treinamento de Feras: relê em silêncio e atualiza.
     -- A janela dispara vários avisos seguidos; junta tudo numa leitura só.
     trainerPending = true
     C_Timer.After(0.3, function()
       trainerPending = false
+      local saved
+      safe(function() saved = showAllFilters() end)
       safe(checkTrainer, true)
+      safe(restoreFilters, saved)
       if panel:IsShown() then safe(panel.Refresh) end
     end)
   elseif event == "TRADE_SKILL_SHOW" or event == "CRAFT_SHOW" then

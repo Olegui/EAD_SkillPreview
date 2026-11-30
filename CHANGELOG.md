@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.3
+
+- Abrir o treinador não reseta mais os filtros da janela do jogo: o filtro que você deixou (por exemplo, só disponíveis) continua igual.
+
 ## 1.2.2
 
 - Corrigido o erro "attempt to index global 'SRC'" ao mostrar receitas de profissão.
